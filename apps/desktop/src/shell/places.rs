@@ -837,44 +837,124 @@ fn line_row(r: El, who: El, subject: String, preview: String, preview_color: run
         .child(end.a11y_hidden())
 }
 
-/// The Drafts mailbox: every draft, the app's own and the server's (DraftRows), newest first,
-/// each saying to whom, its subject and how it starts; a press opens it where it belongs, and
-/// the app's own can be deleted (Undo brings it back). Messages that may not have gone lead.
+/// Keep both places reachable above the list even with the sidebar tucked away.
+fn draft_switch(k: &Kit, mail: &Mail) -> El {
+    let i = theme::ink(k.dark);
+    let agents = mail.in_agent_drafts();
+    let height = f::target();
+    let cell = |key: &str, name: &str, on: bool, event: Event| {
+        let label = text(name.to_owned()).font(ty::UI_MEDIUM).color(if on { i.text } else { i.muted }).a11y_hidden();
+        let button = bar::button::<App>(k, key, name, false, label, event)
+            .role("radio").checked(on).focus_selected(on).h(height - 4.0).px(12.0).radius(theme::craft::CELL);
+        if on { theme::craft::cell(button, k.dark) } else { theme::craft::press(button) }
+    };
+    let all = if agents { Event::Go('d') } else { Event::SetScope(mail.route().scope.clone()) };
+    let track = row().key("draft-scope").role("radiogroup").label("Show drafts").focus_group()
+        .h(height).padding(2.0).gap(2.0).center_y().radius(theme::craft::WELL)
+        .child(cell("drafts-all", "Drafts", !agents, all))
+        .child(cell("drafts-agents", crate::words::AGENT_DRAFTS, agents, Event::SetScope(crate::mail::agent_drafts_scope())));
+    let mut band = row().key("draft-toolbar").w_full().h(height + 20.0).pl(f::text_x()).pr(f::end()).center_y()
+        .child(theme::craft::well(track, k.dark));
+    if !f::touch() && !mail.draft_rows().is_empty() && !mail.drafts_failed() {
+        band = band.child(el().grow(1.0)).child(text("Press Return to review").font(ty::META).color(i.muted));
+    }
+    band
+}
+
+fn draft_status(k: &Kit, mail: &Mail) -> El {
+    let i = theme::ink(k.dark);
+    let (title, detail) = if mail.drafts_loading() {
+        ("Loading drafts…", "")
+    } else if mail.drafts_failed() {
+        ("Couldn’t load drafts", if mail.in_agent_drafts() {
+            "Check that your Crypt service supports Agent Drafts."
+        } else {
+            "Check your connection to Crypt."
+        })
+    } else if mail.in_agent_drafts() {
+        ("No agent drafts yet", "Drafts your agents save through MCP appear here for review.")
+    } else {
+        ("No drafts", "Messages you start and save will appear here.")
+    };
+    let glyph = if mail.in_agent_drafts() { &icons::AGENT_DRAFTS } else { &icons::DRAFT };
+    let mut content = col().key("draft-status").gap(6.0).max_w(264.0)
+        .child(icon(glyph, 24.0).color(i.muted).a11y_hidden())
+        .child(text(title).font(ty::TAB_ON).color(i.text).role("status"))
+        .children((!detail.is_empty()).then(|| text(detail).font(ty::UI).color(i.muted).wrap()));
+    if mail.drafts_failed() && !mail.drafts_loading() {
+        content = content.child(row().pt(6.0).child(small_button(k, "retry-drafts".to_owned(), "Try again", Event::RetryDrafts)));
+    }
+    col().w_full().px(22.0).items_center().child(content)
+}
+
+/// Two aligned lines where there's room, stacked on a phone or beside the reader.
+fn draft_content(k: &Kit, mail: &Mail, d: &inbox_api::DraftRow, compact: bool) -> (El, String) {
+    let i = theme::ink(k.dark);
+    let to = if d.to.is_empty() { "No recipients yet".to_owned() } else { format!("To {}", d.to.join(", ")) };
+    let subject = crate::words::subject(&d.subject);
+    let source = match &d.agent {
+        Some(name) => format!("Agent · {name}"),
+        None if !d.local => "On the server".to_owned(),
+        None => mail.directory().account(&d.account).map_or_else(|| d.account.clone(), |a| a.info.name.clone()),
+    };
+    let date = mail.clock().list_date(d.date);
+    let saved = crate::words::draft_row_mark(d.local && !d.on_server, &date);
+    let failure = mail.draft_failure(&d.id);
+    let (preview, color) = match failure {
+        Some(why) => (format!("Not sent · {why}"), k.c.danger.fg),
+        None => (d.preview.clone(), i.muted),
+    };
+    let label = format!("Draft, {to}, {subject}, {source}, {saved}, {preview}");
+    let primary = weight(crate::parts::rows::column::ROW_TEXT, 580.0);
+    let subject = text(subject).font(primary).color(i.text).truncate();
+    let to = text(to).font(ty::UI).color(if d.to.is_empty() { i.faint } else { i.text }).truncate();
+    let origin = text(source.clone()).font(ty::META).color(i.muted).help(source).truncate();
+    let snippet = text(preview).font(ty::UI).color(color).truncate_fade();
+    let when = text(if compact { date } else { saved.clone() }).font(ty::META).color(i.muted).help(saved);
+    let review = row().center_y().gap(3.0)
+        .child(text(if d.agent.is_some() { "Review" } else { "Open" }).font(weight(ty::META, 520.0)).color(i.muted))
+        .child(icon(&icons::CHEVRON_RIGHT, 12.0).color(i.faint));
+    let content = if compact {
+        col().w_full().gap(1.0)
+            .child(row().w_full().center_y().gap(10.0).child(to.grow(1.0).shrink().min_w(0.0)).child(when))
+            .child(subject.w_full())
+            .child(snippet.w_full())
+            .child(row().w_full().center_y().gap(10.0).child(origin.grow(1.0).shrink().min_w(0.0)).child(review))
+    } else {
+        row().w_full().gap(20.0).center_y()
+            .child(col().w(f::sender()).gap(2.0).child(to.w_full()).child(origin.w_full()))
+            .child(col().grow(1.0).min_w(0.0).gap(2.0).child(subject.w_full()).child(snippet.w_full()))
+            .child(col().items_end().gap(2.0).child(when).child(review))
+    };
+    (content.a11y_hidden(), label)
+}
+
+/// Uncertain sends belong to the ordinary Drafts mailbox, even when an agent wrote the draft.
 pub fn drafts_list(s: &App, k: &Kit) -> El {
     let mail = &s.mail;
     let i = theme::ink(k.dark);
     // Drafts replaces the ordinary list, including its keyboard and accessibility focus.
-    let mut viewport = col().key(list::KEY).role("listbox").label("Drafts").focusable(true).no_focus_ring().w_full().h_full().min_h(0.0);
+    let agents = mail.in_agent_drafts();
+    let layer = col().key("drafts-layer").transition(rune::Transition::none()).instant_changes()
+        .absolute(0.0, 0.0).w_full().h_full().fill(i.page).child(draft_switch(k, mail));
+    let mut viewport = col().key(list::KEY).role("listbox").label(if agents { crate::words::AGENT_DRAFTS } else { "Drafts" })
+        .focusable(true).no_focus_ring().w_full().grow(1.0).min_h(0.0);
     let mut body = col().key("draft-rows").w_full().pt(4.0).pb(64.0);
-    let unsure = sending_rows(s, k, false);
-    let rows_shown = unsure.len();
+    let unsure = if agents { Vec::new() } else { sending_rows(s, k, false) };
+    let rows = mail.draft_rows();
+    if rows.is_empty() && unsure.is_empty() {
+        return layer.child(viewport.center().pb(64.0).child(draft_status(k, mail)));
+    }
     if !unsure.is_empty() {
         body = body.child(row().key("unsure-heading").h(34.0).pl(f::text_x()).items_end().pb(6.0).child(text("Not sure these were sent").font(ty::HEADING).color(i.muted))).children(unsure).child(el().h(12.0));
     }
-    let rows = mail.draft_rows();
-    if rows.is_empty() && mail.sending().iter().all(|o| matches!(o.state, crate::mail::SendingState::Holding | crate::mail::SendingState::Waiting | crate::mail::SendingState::Scheduled)) {
-        // Said once, where every empty mailbox says it.
-        if rows_shown == 0 {
-            let line = text("No drafts.").font(ty::UI).color(i.faint).role("status").label("No drafts.");
-            return col().key("drafts-layer").transition(rune::Transition::none()).instant_changes().absolute(0.0, 0.0).w_full().h_full().fill(i.page).child(viewport.center().pb(80.0).child(line));
-        }
+    if mail.drafts_failed() {
+        body = body.child(draft_status(k, mail).py(12.0));
     }
+    let compact = f::width() < 620.0;
+    let height = if compact { 96.0 } else { 58.0 };
     for (n, d) in rows.iter().enumerate() {
-        let to = if d.to.is_empty() { "No recipients yet".to_owned() } else { format!("To {}", d.to.join(", ")) };
-        let subject = crate::words::subject(&d.subject);
-        let failure = mail.draft_failure(&d.id).map(str::to_owned);
-        let date = crate::words::draft_row_mark(d.local && !d.on_server, &mail.clock().list_date(d.date));
-        let mark = match &failure {
-            Some(_) => text("Not sent").font(weight(ty::META, 560.0)).color(k.c.danger.fg),
-            None if !d.local => text("On the server").font(ty::META).color(i.faint),
-            None => text(date.clone()).font(ty::META).color(i.muted),
-        };
-        let (preview, preview_color) = match failure {
-            Some(why) => (why, k.c.danger.fg),
-            None => (d.preview.clone(), i.faint),
-        };
-        let label = format!("Draft, {to}, {subject}, {date}");
-        let who = text(to).font(weight(crate::parts::rows::column::ROW_TEXT, crate::parts::rows::column::SENDER_READ)).color(if d.to.is_empty() { i.muted } else { i.text });
+        let (content, label) = draft_content(k, mail, d, compact);
         let here = n == mail.draft_at();
         if here {
             viewport = viewport.active_descendant(format!("draft-{}", d.id));
@@ -884,13 +964,13 @@ pub fn drafts_list(s: &App, k: &Kit) -> El {
             .role("option")
             .label(label)
             .position_in_set(n + 1, rows.len())
-            .hover_group()
-            .on_press_tx(move |s: &mut App, tx: &mut Tx| s.send(Event::OpenDraftRow(n), tx));
+            .hover_group().w_full().h(height).pl(f::text_x() - f::inset()).pr(f::end() - f::inset())
+            .radius(8.0).center_y().hover_motion(theme::motion::HOVER_IN, theme::motion::HOVER_OUT)
+            .cursor(rune::Cursor::Pointer)
+            .on_press_tx(move |s: &mut App, tx: &mut Tx| s.send(Event::OpenDraftRow(n), tx))
+            .child(content);
         // Under a finger there's no hover to see it by: Discard is in the draft.
-        let delete = d.local && !f::touch();
-        let end = if delete { mark.group_opacity(1.0, 0.0) } else { mark };
-        r = line_row(r, who, subject, preview, preview_color, i.text, end);
-        if delete {
+        if d.local && !f::touch() {
             let del = row()
                 .key(format!("delete-draft-{n}"))
                 .role("button")
@@ -903,17 +983,17 @@ pub fn drafts_list(s: &App, k: &Kit) -> El {
                 .cursor(rune::Cursor::Pointer)
                 .child(icon(&icons::TRASH, 15.0).color(i.muted).a11y_hidden())
                 .on_press_tx(move |s: &mut App, tx: &mut Tx| s.send(Event::DeleteDraftRow(n), tx))
-                .pin(None, Some((line_height() - 28.0) / 2.0), Some(f::end() - f::inset() - 6.0), None)
+                .pin(Some(f::dot_x() - f::inset() - 14.0), Some((height - 28.0) / 2.0), None, None)
                 .group_opacity(0.0, 1.0);
             r = r.child(k.interactive(del));
         }
         if here {
-            r = r.fill(i.selected).focus_selected(true);
+            r = theme::craft::lift(r, k.dark, if mail.list_focused() { i.list_cursor } else { i.selected }).focus_selected(true);
         }
         body = body.child(col().key(format!("draft-row-{n}")).w_full().px(f::inset()).child(k.interactive(r)));
     }
     let scroll = viewport.scroll(rune::ScrollSpec { stick_bottom: false }).items_center().child(body);
-    col().key("drafts-layer").transition(rune::Transition::none()).instant_changes().absolute(0.0, 0.0).w_full().h_full().fill(i.page).child(k.scroll_bar(scroll))
+    layer.child(k.scroll_bar(scroll))
 }
 
 /// The Scheduled place: each message waiting for its time, soonest first, saying to whom, when it
