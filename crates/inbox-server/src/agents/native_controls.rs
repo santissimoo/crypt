@@ -50,7 +50,7 @@ pub(super) fn commands() -> Vec<Spec> {
         command(
             "Views",
             "open_mailbox",
-            "Show a mailbox in the open desktop. Use an id from list_mailboxes.",
+            "Show a mailbox in the open desktop. Use an id from list_mailboxes or @agent-drafts for drafts created through MCP.",
             Tier::Manage,
             false,
             object(json!({"mailbox":{"type":"string","minLength":1,"maxLength":512}}), &["mailbox"]),
