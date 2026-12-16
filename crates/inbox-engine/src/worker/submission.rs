@@ -3,12 +3,43 @@ pub(super) fn now() -> i64 {
     jiff::Timestamp::now().as_millisecond()
 }
 impl Worker {
+    /// A reply may need the original headers first. In that case Done::Origin
+    /// finishes the same draft with the same creator after the fetch.
+    pub(super) fn start_draft(
+        &mut self,
+        id: u64,
+        account: &str,
+        mode: ComposeMode,
+        parent: Option<String>,
+        from: Option<String>,
+        agent: Option<String>,
+    ) -> Result<Option<Draft>> {
+        let a = self.account_id(account)?;
+        if let Some(entry) = parent.as_ref()
+            && !self.store.has_compose_headers(&a, entry)?
+        {
+            let remote = self.remote(&a)?;
+            let dir = self.dir.clone();
+            let entry = entry.clone();
+            let epoch = self.accounts[&a].epoch;
+            self.jobs.spawn(async move {
+                let result = async {
+                    let (src, _, _) = remote.open_source(&dir, false).await?;
+                    Ok(src.compose_headers(&entry).await?)
+                }.await;
+                Done::Origin { agent, from, id, a, epoch, entry, mode, result }
+            });
+            return Ok(None);
+        }
+        self.begin_draft(&a, mode, parent.as_deref(), from.as_deref(), agent).map(Some)
+    }
     pub(super) fn begin_draft(
         &mut self,
         a: &str,
         mode: ComposeMode,
         parent: Option<&str>,
         from: Option<&str>,
+        agent: Option<String>,
     ) -> Result<Draft> {
         let owners = self.store.own_addresses(a)?;
         let origin = parent
@@ -34,6 +65,7 @@ impl Worker {
         let offset = origin.as_ref().and_then(|o| o.date_ms).map_or(0, |t| inbox_core::LocalClock::system(t).offset_s);
         let mut d = inbox_mail::make_draft_at(a, &owners, mode, origin, offset).ok_or(Fault::Invalid)?;
         d.from = Some(selected.address);
+        d.agent = agent;
         self.store.save_new_draft(&d)?;
         // A forward carries the original's files.
         if mode == ComposeMode::Forward

@@ -9,7 +9,7 @@ use super::Tier;
 /// Commands that only read.
 const READ: &[&str] = &[
     "Pinned", "WatchedThreads", "Tasks", "Agenda", "Files", "FollowUps", "Quiet", "Rules", "DryRunRule", "ScreenedSenders", "SenderGroups", "Recommendations", "SenderInsights", "ProviderFacts", "People", "Mesh", "OpenCodeStatus", "LabelImpact", "Discover", "DiscoverAccount", "ListGoogleClients", "SignInClients", "CheckGoogleClient", "Invitation", "CheckStep", "Unreadable", "Snoozes", "ImageSenders", "GetDraft",
-    "ListDrafts", "Attachment", "DraftRows", "Outgoing", "ListOutgoing", "MailReceipt", "MailSummary", "BulkParts", "SentCounts", "Directory", "View", "InboxSplits", "StackPreview", "Search", "SearchMail", "SearchMessages", "WatchEvents", "SearchServer", "Locate", "LocateMail", "Reader", "ListChanges",
+    "ListDrafts", "Attachment", "DraftRows", "AgentDraftRows", "Outgoing", "ListOutgoing", "MailReceipt", "MailSummary", "BulkParts", "SentCounts", "Directory", "View", "InboxSplits", "StackPreview", "Search", "SearchMail", "SearchMessages", "WatchEvents", "SearchServer", "Locate", "LocateMail", "Reader", "ListChanges",
     "FindInConversation", "Summaries", "ConversationTriage", "MonthCounts", "ReaderTail", "ReaderEarlier", "ReaderWithBodies", "Hydrate", "RichBody", "Body", "NewMail", "Probe", "Open",
 ];
 

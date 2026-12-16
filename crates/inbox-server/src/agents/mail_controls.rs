@@ -56,17 +56,21 @@ pub(super) fn commands() -> Vec<Spec> {
         Spec {
             group: "Mail",
             name: "list_drafts",
-            description: "The Drafts list: local drafts and drafts on an account's server, newest first, each with its id, revision, recipients, subject and date. Provider drafts are read-only and have revision 0.",
+            description: "The Drafts list: local drafts and drafts on an account's server, newest first, each with its id, revision, recipients, subject and date. Agent-created drafts include the creating client’s name in agent. Provider drafts are read-only and have revision 0.",
             tier: Tier::Read,
             confirm: false,
             schema: object(json!({
                 "account": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": ACCOUNT, "description": "An account id from list_accounts; every account's when left out." },
+                "agents_only": { "type": "boolean", "default": false, "description": "Only drafts known to have been created by an MCP client." },
                 "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 100, "description": "How many drafts; 1 to 100." }
             }), &[]),
-            action: Action::Engine(|a| json!({ "DraftRows": {
-                "account": a["account"],
-                "limit": a["limit"].as_u64().unwrap_or(100)
-            }})),
+            action: Action::Engine(|a| {
+                let command = if a["agents_only"] == true { "AgentDraftRows" } else { "DraftRows" };
+                json!({ (command): {
+                    "account": a["account"],
+                    "limit": a["limit"].as_u64().unwrap_or(100)
+                }})
+            }),
         },
         Spec {
             group: "Mail",

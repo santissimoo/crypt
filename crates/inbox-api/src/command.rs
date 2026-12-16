@@ -43,6 +43,16 @@ pub enum Command {
     ConfirmSendCheck(i64),
     DriveOutgoing(i64),
     RetrySend(i64),
+    /// Only the in-process MCP dispatcher supplies the creating client. The wire cannot
+    /// assert an origin, including on a new draft with a client-assigned ID.
+    #[serde(skip)]
+    BeginAgentDraft {
+        agent: String,
+        from: Option<String>,
+        account: String,
+        mode: ComposeMode,
+        parent: Option<String>,
+    },
     BeginDraft {
         from: Option<String>,
         account: String,
@@ -428,6 +438,11 @@ pub enum Command {
     /// A Drafts list: local drafts and provider drafts, newest first, for one account or every
     /// visible account (None). A local read. Answers `Answer::DraftRows`.
     DraftRows {
+        account: Option<String>,
+        limit: usize,
+    },
+    /// Drafts created via MCP, filtered before the limit. Answers `Answer::DraftRows`.
+    AgentDraftRows {
         account: Option<String>,
         limit: usize,
     },
@@ -886,6 +901,7 @@ impl Command {
     /// a new one has to choose.
     pub fn local_only(&self) -> bool {
         match self {
+            Self::BeginAgentDraft { .. } => true,
             Self::AttachFile { .. } | Self::ExportMessages { .. } | Self::SaveAttachment { .. } => true,
             // This computer's network, a keychain prompt on its screen, sign-ins made wrong on
             // purpose (a provider may lock the account for them).
@@ -965,6 +981,7 @@ impl Command {
             | Self::Attachment { .. }
             | Self::CancelAttachment { .. }
             | Self::DraftRows { .. }
+            | Self::AgentDraftRows { .. }
             | Self::DiscardDraft { .. }
             | Self::SendDraft { .. }
             | Self::UndoSend(_)
@@ -1072,6 +1089,7 @@ impl Command {
             Self::Reader { after, .. } | Self::ReaderWithBodies { after, .. } | Self::SearchMail { after, .. } => after.is_none(),
             Self::SearchSelection { .. } | Self::Tasks { .. } => false,
             Self::NewMail { after, .. } | Self::WatchEvents { after, .. } => *after <= 0,
+            Self::BeginAgentDraft { .. } => false,
             // With the client's own id it is made once.
             Self::BeginDraft { id, .. } | Self::AttachBytes { id, .. } => id.is_some(),
             // Reads.
@@ -1102,6 +1120,7 @@ impl Command {
             | Self::GetDraft(_)
             | Self::ListDrafts(_)
             | Self::DraftRows { .. }
+            | Self::AgentDraftRows { .. }
             | Self::ListOutgoing(_)
             | Self::ListGoogleClients
             | Self::SignInClients
@@ -1293,6 +1312,7 @@ impl Command {
             | Self::Files { .. }
             | Self::TestSmtp { .. }
             | Self::BeginSendCheck { .. }
+            | Self::BeginAgentDraft { .. }
             | Self::BeginDraft { .. }
             | Self::PutDraft { .. }
             | Self::Mesh
@@ -1357,6 +1377,7 @@ impl Command {
             | Self::Attachment { .. }
             | Self::SaveAttachment { .. }
             | Self::DraftRows { .. }
+            | Self::AgentDraftRows { .. }
             | Self::DiscardDraft { .. }
             | Self::SendDraft { .. }
             | Self::ListOutgoing(_)
@@ -1465,6 +1486,7 @@ impl Command {
             | Self::Locate(_)
             | Self::LocateMail { .. }
             | Self::DraftRows { .. }
+            | Self::AgentDraftRows { .. }
             | Self::Agenda { .. }
             | Self::Tasks { .. }
             | Self::Files { .. }

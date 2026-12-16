@@ -389,6 +389,7 @@ enum Done {
     },
 
     Origin {
+        agent: Option<String>,
         from: Option<String>,
         id: u64,
         a: String,
@@ -1492,40 +1493,13 @@ impl Worker {
                 self.begin_draft_as(id, &draft, &a, mode, parent.as_deref(), from.as_deref())?;
                 return Ok(());
             }
-            Command::BeginDraft {
-                from,
-                account,
-                mode,
-                parent,
-                id: None,
-            } => {
-                let a = self.account_id(&account)?;
-                if let Some(m) = &parent
-                    && !self.store.has_compose_headers(&a, m)?
-                {
-                    let remote = self.remote(&a)?;
-                    let dir = self.dir.clone();
-                    let entry = m.clone();
-                    let epoch = self.accounts[&a].epoch;
-                    self.jobs.spawn(async move {
-                        let result = async {
-                            let (src, _, _) = remote.open_source(&dir, false).await?;
-                            Ok(src.compose_headers(&entry).await?)
-                        }
-                        .await;
-                        Done::Origin {
-                            from,
-                            id,
-                            a,
-                            epoch,
-                            entry,
-                            mode,
-                            result,
-                        }
-                    });
-                    return Ok(());
-                }
-                Answer::Draft(self.begin_draft(&a, mode, parent.as_deref(), from.as_deref())?)
+            Command::BeginDraft { from, account, mode, parent, id: None } => {
+                let Some(d) = self.start_draft(id, &account, mode, parent, from, None)? else { return Ok(()) };
+                Answer::Draft(d)
+            }
+            Command::BeginAgentDraft { agent, from, account, mode, parent } => {
+                let Some(d) = self.start_draft(id, &account, mode, parent, from, Some(agent))? else { return Ok(()) };
+                Answer::Draft(d)
             }
             Command::AttachFile { draft, path, name, mime } => {
                 self.attach_copy(id, draft, name, mime, Ok(path))?;
@@ -2068,6 +2042,7 @@ impl Worker {
             | Command::Locate(_)
             | Command::LocateMail { .. }
             | Command::DraftRows { .. }
+            | Command::AgentDraftRows { .. }
             | Command::Agenda { .. }
             | Command::Tasks { .. }
             | Command::Files { .. } => {
@@ -4648,6 +4623,7 @@ impl Worker {
                 result,
             } => self.finish_delivery(&a, epoch, op, single, retry, result),
             Done::Origin {
+                agent,
                 from,
                 id,
                 a,
@@ -4666,6 +4642,7 @@ impl Worker {
                         mode,
                         Some(&entry),
                         from.as_deref(),
+                        agent,
                     )?))
                 });
                 self.reply(id, r)

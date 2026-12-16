@@ -282,7 +282,7 @@ impl Tool {
                 compose["body"] = json!("");
             }
         }
-        let saved = writes::write_draft(served, &compose)
+        let saved = writes::write_draft(served, caller, &compose)
             .await
             .map_err(|_| refusal("Invalid draft fields."))?;
         let Some(id) = saved["structuredContent"]["draft"].as_str() else {

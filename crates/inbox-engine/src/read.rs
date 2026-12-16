@@ -387,6 +387,9 @@ pub(super) fn run(
                         let hit = inbox_store::search::Hit { account: key.account, conversation: key.id };
                         Answer::Summaries(list::hit_rows(st, &[hit])?)
                     }
+                    Command::AgentDraftRows { account, limit } => {
+                        Answer::DraftRows(st.agent_draft_rows(account.as_deref(), limit.clamp(1, 500))?)
+                    }
                     Command::DraftRows { account, limit } => {
                         Answer::DraftRows(st.draft_rows(account.as_deref(), limit.clamp(1, 500))?)
                     }

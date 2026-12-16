@@ -977,8 +977,7 @@ impl Store {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?)
     }
-    /// Local drafts and provider drafts, newest first, for one account or every visible one.
-    pub fn draft_rows(&self, account: Option<&str>, limit: usize) -> Result<Vec<DraftRow>> {
+    fn local_draft_rows(&self, account: Option<&str>, agents_only: bool) -> Result<Vec<DraftRow>> {
         let mut out = vec![];
         let visible = "SELECT id FROM accounts WHERE kind!='synthetic' OR NOT EXISTS(SELECT 1 FROM accounts WHERE kind!='synthetic')";
         if self.db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='compose_draft')", [], |r| r.get::<_, bool>(0))? {
@@ -990,9 +989,13 @@ impl Store {
             for row in self.db.prepare(&sql)?.query_map([account], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
                 let (data, date) = row?;
                 let Ok(d) = serde_json::from_str::<Draft>(&data) else { continue };
+                if agents_only && d.agent.is_none() {
+                    continue;
+                }
                 let names = d.fields.to.iter().chain(&d.fields.cc).map(|v| mailbox_display(v)).filter(|v| !v.is_empty()).collect();
                 let on_server = self.db.query_row("SELECT EXISTS(SELECT 1 FROM draft_remote WHERE id=?1 AND state='saved' AND saved_rev=?2)", params![d.id, d.revision], |r| r.get::<_, bool>(0)).unwrap_or(false);
                 out.push(DraftRow {
+                    agent: d.agent.clone(),
                     on_server,
                     account: d.account.clone(),
                     preview: crate::text::preview(d.authored_body(), 200),
@@ -1006,6 +1009,20 @@ impl Store {
                 });
             }
         }
+        Ok(out)
+    }
+    /// Newest MCP drafts for one account or all visible accounts. Server copies and
+    /// human drafts never consume slots in the limited result.
+    pub fn agent_draft_rows(&self, account: Option<&str>, limit: usize) -> Result<Vec<DraftRow>> {
+        let mut out = self.local_draft_rows(account, true)?;
+        out.sort_by(|x, y| y.date.cmp(&x.date).then_with(|| x.id.cmp(&y.id)));
+        out.truncate(limit);
+        Ok(out)
+    }
+    /// Local drafts and provider drafts, newest first, for one account or every visible one.
+    pub fn draft_rows(&self, account: Option<&str>, limit: usize) -> Result<Vec<DraftRow>> {
+        let mut out = self.local_draft_rows(account, false)?;
+        let visible = "SELECT id FROM accounts WHERE kind!='synthetic' OR NOT EXISTS(SELECT 1 FROM accounts WHERE kind!='synthetic')";
         let sql = format!("SELECT e.a,e.id,e.conversation,c.title,e.preview,e.date_ms FROM entries e JOIN conversations c ON (c.a,c.id)=(e.a,e.conversation)
             WHERE (?1 IS NULL OR e.a=?1) AND e.a IN({visible}) AND EXISTS(SELECT 1 FROM memberships m JOIN collections b ON (b.a,b.id)=(m.a,m.box) WHERE (m.a,m.entry)=(e.a,e.id) AND b.role='drafts')
             AND NOT EXISTS(SELECT 1 FROM draft_continues k WHERE k.a=e.a AND k.entry=e.id)
@@ -1023,7 +1040,7 @@ impl Store {
                 .prepare("SELECT name,endpoint FROM recipients WHERE a=?1 AND entry=?2 ORDER BY role DESC,ordinal LIMIT 32")?
                 .query_map([&a, &id], |r| Ok(crate::text::best_name(&r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?.as_deref())))?
                 .collect::<rusqlite::Result<_>>()?;
-            out.push(DraftRow { on_server: false, account: a, id, local: false, revision: 0, conversation: Some(conversation), to, subject, preview: crate::text::preview(&preview, 200), date });
+            out.push(DraftRow { agent: None, on_server: false, account: a, id, local: false, revision: 0, conversation: Some(conversation), to, subject, preview: crate::text::preview(&preview, 200), date });
         }
         out.sort_by(|x, y| y.date.cmp(&x.date).then_with(|| x.id.cmp(&y.id)));
         out.truncate(limit);

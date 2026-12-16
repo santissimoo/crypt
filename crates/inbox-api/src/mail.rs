@@ -412,6 +412,9 @@ pub struct OutgoingChange {
 /// One row of a Drafts list: a local draft, or a provider draft synced from the server.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DraftRow {
+    /// MCP client that created this draft, when recorded. Never inferred from its mailbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     /// The account's server has this draft's latest revision (always false for a provider
     /// draft row, which is the server's own).
     pub on_server: bool,

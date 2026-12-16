@@ -65,7 +65,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         json!({
             "name": "write_draft",
             "title": "Write a draft",
-            "description": "Writes a draft: a new message, or a reply, reply all or forward to one message. It appears in Drafts in Crypt, where the person can read and send it; send_draft sends it when the person allowed sending for this agent.",
+            "description": "Writes a draft: a new message, or a reply, reply all or forward to one message. A new draft appears in Crypt’s Agent Drafts and Drafts, where the person can read and send it; send_draft sends it when the person allowed sending for this agent.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -124,7 +124,7 @@ pub(crate) async fn call(served: &Served, agents: &Agents, caller: &Caller, name
     Some(match name {
         "update_conversations" => update_conversations(served, agents, arguments).await,
         "undo" => undo(served, arguments).await,
-        "write_draft" => write_draft(served, arguments).await,
+        "write_draft" => write_draft(served, caller, arguments).await,
         "send_draft" => send_draft(served, agents, caller, arguments).await,
         "undo_send" => undo_send(served, arguments).await,
         _ => return None,
@@ -320,7 +320,7 @@ async fn undo(served: &Served, arguments: &Value) -> Result<Value, CallError> {
 }
 
 /// Writes a draft, or changes the fields of one, and answers where Inbox keeps it.
-pub(super) async fn write_draft(served: &Served, arguments: &Value) -> Result<Value, CallError> {
+pub(super) async fn write_draft(served: &Served, caller: &Caller, arguments: &Value) -> Result<Value, CallError> {
     let args = object(arguments)?;
     let body = text(args, "body")?.ok_or_else(|| CallError::Invalid("body is needed.".into()))?;
     if body.chars().count() > 200_000 {
@@ -392,7 +392,7 @@ pub(super) async fn write_draft(served: &Served, arguments: &Value) -> Result<Va
                     account.info.id.clone()
                 }
             };
-            let begun = match ask(served, Command::BeginDraft { from: from.map(str::to_owned), account, mode: compose, parent: reply_to.map(str::to_owned), id: None }).await {
+            let begun = match ask(served, Command::BeginAgentDraft { agent: caller.name.clone(), from: from.map(str::to_owned), account, mode: compose, parent: reply_to.map(str::to_owned) }).await {
                 Ok(Answer::Draft(draft)) => draft,
                 Ok(_) => return Ok(refusal(fault_words(&Fault::Invalid))),
                 Err(fault) => return Ok(refusal(fault_words(&fault))),
