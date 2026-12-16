@@ -1019,6 +1019,11 @@ pub(crate) fn mac_change(s: &mut App, change: MacChange, tx: &mut Tx) {
     match change {
         MacChange::Update => return update_now(s, tx),
         MacChange::Badge(b) => s.native.prefs.set_badge(b),
+        #[cfg(target_os = "macos")]
+        MacChange::MenuBarIcon(on) => {
+            s.native.prefs.menu_bar_icon = on;
+            status::tend(s);
+        }
         MacChange::KeepRunning(on) => s.native.prefs.keep_running = on,
         MacChange::Notify(n) => {
             s.native.prefs.notify = n;

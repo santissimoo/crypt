@@ -229,6 +229,12 @@ fn this_mac<S: Host>(k: &Kit, mac: &MacState) -> El {
     {
         c = c.child(setting(k, "badge", crate::words::BADGE_LABEL, mac_segments::<S, crate::native::Badge>(k, crate::words::BADGE_LABEL, &crate::native::Badge::ALL, mac.prefs.badge_choice(), crate::native::Badge::name, MacChange::Badge)));
     }
+    #[cfg(target_os = "macos")]
+    {
+        let label = "Menu bar icon";
+        let control = mac_segments::<S, bool>(k, label, &[true, false], mac.prefs.menu_bar_icon, |on| if on { "On" } else { "Off" }, MacChange::MenuBarIcon);
+        c = c.child(setting(k, "menu-bar-icon", label, control));
+    }
     if mac.login != LoginItem::Unavailable {
         let on = matches!(mac.login, LoginItem::On | LoginItem::NeedsApproval);
         c = c.child(setting(k, "login", "Open at login", mac_segments::<S, bool>(k, "Open at login", &[true, false], on, |on| if on { "On" } else { "Off" }, MacChange::Login)));

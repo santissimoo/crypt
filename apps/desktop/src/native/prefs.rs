@@ -40,6 +40,9 @@ pub struct Prefs {
     /// It counts every inbox's unread, not Important's.
     #[serde(default)]
     pub badge_all: bool,
+    /// Show the Important unread count and quick actions in the macOS menu bar.
+    #[serde(default)]
+    pub menu_bar_icon: bool,
     #[serde(default)]
     pub notify: Notify,
     /// The service (the engine, syncing) goes on when the app quits.
@@ -56,7 +59,7 @@ fn yes() -> bool {
 
 impl Default for Prefs {
     fn default() -> Prefs {
-        Prefs { badge: true, badge_all: false, notify: Notify::default(), keep_running: true, asked: false }
+        Prefs { badge: true, badge_all: false, menu_bar_icon: false, notify: Notify::default(), keep_running: true, asked: false }
     }
 }
 
@@ -95,6 +98,8 @@ pub enum MacChange {
     /// Restart to Update, or Check for Updates.
     Update,
     Badge(Badge),
+    #[cfg(target_os = "macos")]
+    MenuBarIcon(bool),
     Notify(Notify),
     Login(bool),
     /// The service goes on when the app quits.

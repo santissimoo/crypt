@@ -83,6 +83,14 @@ pub(super) fn tend(s: &mut App) {
             st.asked_at = Some(revision);
         }
     }
+    // The Dock badge still needs the query above when the menu bar icon is off.
+    #[cfg(target_os = "macos")]
+    if !s.native.prefs.menu_bar_icon && !s.native.headless {
+        if s.native.status.shown.take().is_some() {
+            inbox_mac::status_hide();
+        }
+        return;
+    }
     let model = model(&s.native.status);
     if s.native.status.shown.as_ref() == Some(&model) {
         return;
