@@ -850,6 +850,22 @@ fn draft_switch(k: &Kit, mail: &Mail) -> El {
     };
     let all = if agents { Event::Go('d') } else { Event::SetScope(mail.route().scope.clone()) };
     let track = row().key("draft-scope").role("radiogroup").label("Show drafts").focus_group()
+        // Left and Right change filters. Vertical keys belong to the draft list even
+        // when clicking a segment left keyboard focus in the radio group.
+        .on_key(|s: &mut App, key, tx| {
+            if key.mods.cmd || key.mods.ctrl || key.mods.alt || key.mods.shift {
+                return false;
+            }
+            let event = match key.key {
+                rune::Key::Down => Event::Move(1),
+                rune::Key::Up => Event::Move(-1),
+                rune::Key::Enter => Event::OpenCursor,
+                _ => return false,
+            };
+            tx.focus(list::KEY, false);
+            s.send(event, tx);
+            true
+        })
         .h(height).padding(2.0).gap(2.0).center_y().radius(theme::craft::WELL)
         .child(cell("drafts-all", "Drafts", !agents, all))
         .child(cell("drafts-agents", crate::words::AGENT_DRAFTS, agents, Event::SetScope(crate::mail::agent_drafts_scope())));

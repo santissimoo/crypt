@@ -1947,17 +1947,23 @@ impl Worker {
                 Some(quote),
             )?),
             Command::UndoDiscardDraft { id, revision } => {
-                Answer::Draft(self.store.undo_discard(&id, revision, submission::now())?)
+                let draft = self.store.undo_discard(&id, revision, submission::now())?;
+                self.changed(vec![draft.account.clone()], vec![], true, false, false, false)?;
+                Answer::Draft(draft)
             }
             Command::SaveDraft {
                 from,
                 id,
                 revision,
                 fields,
-            } => Answer::Draft(
-                self.store
-                    .save_draft(&id, revision, fields, from.as_deref())?,
-            ),
+            } => {
+                let draft = self.store.save_draft(&id, revision, fields, from.as_deref())?;
+                // MCP writes can arrive while the desktop is open, even for local-only drafts.
+                if draft.agent.is_some() {
+                    self.changed(vec![draft.account.clone()], vec![], true, false, false, false)?;
+                }
+                Answer::Draft(draft)
+            }
             Command::GetDraft(id) => Answer::Draft(self.store.draft(&id)?),
             Command::ListDrafts(a) => Answer::DraftIds(self.store.drafts(&self.account_id(&a)?)?),
             Command::Attachment { key, message, part } => {
@@ -1988,6 +1994,7 @@ impl Worker {
             Command::DiscardDraft { id, revision } => {
                 self.store
                     .discard_draft_at(&id, revision, submission::now())?;
+                self.changed(vec![], vec![], true, false, false, false)?;
                 Answer::Removed
             }
             Command::SendDraft { id, revision } => {
