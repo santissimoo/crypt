@@ -10544,6 +10544,12 @@ impl Mail {
             Event::Unschedule(id) => fx.push(Effect::Compose(ComposeAct::Unschedule(id))),
             Event::DeleteDraftRow(i) => {
                 let Some(row) = self.draft_rows.get(i).cloned().filter(|r| r.local) else { return fx };
+                // A newly arrived MCP draft may not be cached. Review loads its current
+                // revision before the composer can offer Discard and Undo.
+                if row.agent.is_some() {
+                    self.show_notice(NoticeKind::Info, "Open this draft to discard it.".to_owned(), None, UndoRef::None, now, &mut fx);
+                    return fx;
+                }
                 self.draft_rows.remove(i);
                 self.draft_at = i.min(self.draft_rows.len().saturating_sub(1));
                 self.deleted.push(row.id.clone());

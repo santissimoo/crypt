@@ -855,7 +855,7 @@ fn draft_switch(k: &Kit, mail: &Mail) -> El {
         .child(cell("drafts-agents", crate::words::AGENT_DRAFTS, agents, Event::SetScope(crate::mail::agent_drafts_scope())));
     let mut band = row().key("draft-toolbar").w_full().h(height + 20.0).pl(f::text_x()).pr(f::end()).center_y()
         .child(theme::craft::well(track, k.dark));
-    if !f::touch() && !mail.draft_rows().is_empty() && !mail.drafts_failed() {
+    if !f::touch() && f::width() >= 520.0 && !mail.draft_rows().is_empty() && !mail.drafts_failed() {
         band = band.child(el().grow(1.0)).child(text("Press Return to review").font(ty::META).color(i.muted));
     }
     band
@@ -898,7 +898,11 @@ fn draft_content(k: &Kit, mail: &Mail, d: &inbox_api::DraftRow, compact: bool) -
         None => mail.directory().account(&d.account).map_or_else(|| d.account.clone(), |a| a.info.name.clone()),
     };
     let date = mail.clock().list_date(d.date);
-    let saved = crate::words::draft_row_mark(d.local && !d.on_server, &date);
+    let saved = if d.agent.is_some() && d.local && !d.on_server {
+        format!("In Crypt · {date}")
+    } else {
+        crate::words::draft_row_mark(d.local && !d.on_server, &date)
+    };
     let failure = mail.draft_failure(&d.id);
     let (preview, color) = match failure {
         Some(why) => (format!("Not sent · {why}"), k.c.danger.fg),
@@ -970,7 +974,7 @@ pub fn drafts_list(s: &App, k: &Kit) -> El {
             .on_press_tx(move |s: &mut App, tx: &mut Tx| s.send(Event::OpenDraftRow(n), tx))
             .child(content);
         // Under a finger there's no hover to see it by: Discard is in the draft.
-        if d.local && !f::touch() {
+        if d.local && d.agent.is_none() && !f::touch() {
             let del = row()
                 .key(format!("delete-draft-{n}"))
                 .role("button")

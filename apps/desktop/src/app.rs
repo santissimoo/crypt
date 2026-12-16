@@ -4685,6 +4685,7 @@ impl App {
         if let Pending::ReviewAgentDraft(wanted) = p {
             // Never pull the person back into a review after they navigated away.
             if !self.mail.in_drafts() || !self.mail.list_shown() || self.mail.finder().is_some()
+                || !matches!(self.mail.overlay(), crate::mail::Overlay::None)
                 || self.composer.draft.is_some() || self.mail.draft_rows().get(self.mail.draft_at()).is_none_or(|r| r.id != wanted)
             {
                 return;
