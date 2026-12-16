@@ -269,6 +269,7 @@ pub enum Glyph {
     Inbox,
     Starred,
     Drafts,
+    AgentDrafts,
     Sent,
     Archive,
     Spam,
@@ -602,6 +603,7 @@ pub enum Effect {
     /// A pane's width changed by keys or the command menu.
     /// Continue a server draft (a Drafts row the app didn't write) in the composer.
     ContinueDraft { account: String, entry: String, conversation: Option<String>, had_text: bool },
+    ReviewAgentDraft(String),
     /// A mute or a block for the engine (mail/quiet.rs).
     Quiet(quiet::QuietAct),
     /// A contributed command (contributed.rs) on these conversations: the app runs it.
@@ -881,6 +883,7 @@ pub enum Event {
     FindClose,
     /// The Drafts list's row at this index: open it where it belongs, or delete it.
     OpenDraftRow(usize),
+    RetryDrafts,
     /// X: the cursor's conversation picked, or let go.
     TogglePick,
     /// Cmd-click: a row picked or let go.
@@ -1113,7 +1116,7 @@ pub enum Req {
     /// list previews first (on an expensive or constrained network, only theirs).
     RowsInView { account: String, conversations: Vec<String> },
     /// The Drafts list: one account's, or every account's.
-    DraftRows { account: Option<String> },
+    DraftRows { account: Option<String>, agents_only: bool },
     /// First page of a sibling inbox split warmed passively so tab switches swap in 0 ms.
     WarmSplit { scope: MailScope, tab: &'static str, query: ViewQuery },
     /// A conversation's page read ahead of the cursor (no side effects: a local read).
@@ -2350,6 +2353,11 @@ impl Finder {
 /// The Scheduled place's scope: the app's own (the engine has no such mailbox and is never
 /// asked for its list). It's in the sidebar only while something is scheduled.
 pub const SCHEDULED_PLACE: &str = "@scheduled";
+const AGENT_DRAFTS_PLACE: &str = "@agent-drafts";
+
+pub fn agent_drafts_scope() -> MailScope {
+    MailScope::Mailbox(m::MailboxId::new(AGENT_DRAFTS_PLACE.to_owned()))
+}
 
 /// A message on its way, as the list and the Sent mailbox show it.
 #[derive(Clone, Debug, PartialEq)]
@@ -2858,6 +2866,7 @@ pub struct Mail {
     draft_rows: Vec<inbox_api::DraftRow>,
     want_draft_rows: bool,
     draft_rows_busy: bool,
+    draft_rows_failed: bool,
     /// Messages on their way, from the outbox.
     sending: Vec<Sending>,
     /// Drafts that came back from a send that didn't go, and why.
@@ -3228,6 +3237,7 @@ impl Mail {
             draft_rows: Vec::new(),
             want_draft_rows: false,
             draft_rows_busy: false,
+            draft_rows_failed: false,
             sending: Vec::new(),
             failed: Vec::new(),
             deleted: Vec::new(),
@@ -3715,12 +3725,12 @@ impl Mail {
 
     /// Where search looks: the mailbox in view, a selected account, or everywhere.
     fn find_scope(&self) -> String {
-        // Scheduled has no mail of the engine's to look in: search there looks everywhere.
+        // Virtual places have no engine mailbox to search.
         if self.finder.as_ref().is_some_and(|f| f.split.is_some()) {
             format!("{}{}", inbox_api::SPLIT_SCOPE, self.scope_string())
         } else if let Some(account) = self.finder.as_ref().and_then(|f| f.account.as_deref()) {
             format!("{}{account}", inbox_api::LIVE_ACCOUNT_SCOPE)
-        } else if self.finder.as_ref().is_some_and(|f| f.everywhere) || self.in_scheduled() {
+        } else if self.finder.as_ref().is_some_and(|f| f.everywhere) || self.in_scheduled() || self.in_agent_drafts() {
             "@live".to_owned()
         } else {
             self.scope_string()
@@ -3932,7 +3942,9 @@ impl Mail {
     pub fn go_places(&self) -> Vec<(char, SwitchEntry)> {
         let mut out: Vec<(char, SwitchEntry)> = Vec::new();
         for e in self.switcher_entries() {
-            if let Some(c) = e.role.and_then(commands::place_key)
+            if e.glyph == Glyph::AgentDrafts {
+                out.push(('m', e));
+            } else if let Some(c) = e.role.and_then(commands::place_key)
                 && !out.iter().any(|(k, _)| *k == c)
             {
                 out.push((c, e));
@@ -4095,7 +4107,16 @@ impl Mail {
 
     /// The Drafts mailbox is on screen: the list is the drafts themselves (DraftRows).
     pub fn in_drafts(&self) -> bool {
-        self.plain() && matches!(&self.route.scope, MailScope::Mailbox(id) if self.dir.mailbox(id).is_some_and(|b| dir::Role::of(&b.role) == dir::Role::Drafts))
+        self.plain() && matches!(&self.route.scope, MailScope::Mailbox(id) if id.as_str() == AGENT_DRAFTS_PLACE || self.dir.mailbox(id).is_some_and(|b| dir::Role::of(&b.role) == dir::Role::Drafts))
+    }
+    pub fn in_agent_drafts(&self) -> bool {
+        matches!(&self.route.scope, MailScope::Mailbox(id) if id.as_str() == AGENT_DRAFTS_PLACE)
+    }
+    pub fn drafts_loading(&self) -> bool {
+        self.want_draft_rows || self.draft_rows_busy
+    }
+    pub fn drafts_failed(&self) -> bool {
+        self.draft_rows_failed
     }
     fn draft_account(&self) -> Option<String> {
         self.dir.account_of(&self.route.scope).map(|a| a.info.id.clone())
@@ -4249,6 +4270,7 @@ impl Mail {
         match &self.route.scope {
             MailScope::Inboxes if dir.accounts.len() > 1 => "All inboxes".into(),
             MailScope::Mailbox(id) if id.as_str() == SCHEDULED_PLACE => crate::words::SCHEDULED.into(),
+            MailScope::Mailbox(id) if id.as_str() == AGENT_DRAFTS_PLACE => crate::words::AGENT_DRAFTS.into(),
             MailScope::Mailbox(id) => match dir.mailbox(id) {
                 // An account's inbox by the account's name alone, as the sidebar names it ("jordan@…
                 // inbox" crowded out its own unread count).
@@ -5625,6 +5647,10 @@ impl Mail {
                 out.extend(scheduled.take());
             }
         }
+        if self.plain() {
+            let at = out.iter().position(|e| e.role == Some(Role::Drafts)).map_or(out.len(), |n| n + 1);
+            out.insert(at, entry(agent_drafts_scope(), crate::words::AGENT_DRAFTS.to_owned(), Glyph::AgentDrafts));
+        }
         // No cross-account Sent to sit under: after the cross-account places.
         out.extend(scheduled.take());
         let mut labels_of: Vec<SwitchEntry> = Vec::new();
@@ -5875,15 +5901,14 @@ impl Mail {
             out.push(Req::Directory);
         }
         self.pump_link(&mut out);
-        // The Scheduled place is the app's own: the engine has no list for it. Whatever would
-        // read one lands an empty list instead (its rows are `scheduled()`).
-        if self.in_scheduled() {
+        // Virtual places render their own rows instead of a mailbox page.
+        if self.in_scheduled() || self.in_agent_drafts() {
             self.reload_due = None;
             self.want_more = false;
             self.probe = None;
             if self.load.take().is_some() {
                 self.held = None;
-                self.list = List { revision: self.list.revision.max(1), epoch: self.epoch, title: crate::words::SCHEDULED.to_owned(), version: self.list.version + 1, base: Some(0), ..List::default() };
+                self.list = List { revision: self.list.revision.max(1), epoch: self.epoch, title: self.title(), version: self.list.version + 1, base: Some(0), ..List::default() };
                 self.revs.list += 1;
             }
         }
@@ -5891,7 +5916,7 @@ impl Mail {
         if !self.months_busy
             && self.last_now < self.bubble_until
             && self.finder.is_none()
-            && !self.in_scheduled()
+            && !self.in_scheduled() && !self.in_agent_drafts()
             && self.months.as_ref().is_none_or(|(s, r, _)| *s != self.scope_id() || *r != self.list.revision)
         {
             self.months_busy = true;
@@ -6181,7 +6206,7 @@ impl Mail {
         if self.want_draft_rows && !self.draft_rows_busy && self.in_drafts() {
             self.want_draft_rows = false;
             self.draft_rows_busy = true;
-            out.push(Req::DraftRows { account: self.draft_account() });
+            out.push(Req::DraftRows { account: self.draft_account(), agents_only: self.in_agent_drafts() });
         }
         for (account, scope) in self.want_scopes.drain(..) {
             out.push(Req::VisibleScope { account, scope });
@@ -6817,10 +6842,10 @@ impl Mail {
                         find::set_me(self.dir.accounts.iter().flat_map(|a| a.info.address.iter().cloned().chain(a.identities.iter().map(|i| i.address.clone()))).collect());
                         // A mailbox that's gone leaves for every inbox; a label deleted on another
                         // device says so (an account removed here needs no word).
-                        // (Scheduled is the app's own: the directory never has it.)
+                        // Virtual places do not appear in the provider directory.
                         if let MailScope::Mailbox(id) = &self.route.scope
                             && self.dir.mailbox(id).is_none()
-                            && id.as_str() != SCHEDULED_PLACE
+                            && !matches!(id.as_str(), SCHEDULED_PLACE | AGENT_DRAFTS_PLACE)
                         {
                             self.set_route(Route { scope: MailScope::Inboxes, ..Route::default() }, &mut fx);
                             if let Some((dir::Role::Other, name, account)) = was
@@ -7562,17 +7587,22 @@ impl Mail {
             }
             Req::Files(a) => self.browse_answer(a, result, &mut fx),
             Req::AgendaInvitation { round, .. } => self.agenda_read(round, matches!(result, Ok(Answer::Invitations(_)))),
-            Req::DraftRows { account } => {
+            Req::DraftRows { account, agents_only } => {
                 self.draft_rows_busy = false;
-                if self.in_drafts() && self.draft_account() == account && let Ok(Answer::DraftRows(mut rows)) = result {
-                    rows.retain(|r| !self.deleted.contains(&r.id));
+                if self.in_drafts() && self.in_agent_drafts() == agents_only && self.draft_account() == account {
+                    self.revs.list += 1;
+                    let Ok(Answer::DraftRows(mut rows)) = result else {
+                        self.draft_rows_failed = true;
+                        return fx;
+                    };
+                    self.draft_rows_failed = false;
+                    rows.retain(|r| !self.deleted.contains(&r.id) && (!agents_only || r.agent.is_some()));
                     // The cursor stays on its draft as the rows change places.
                     let on = self.draft_rows.get(self.draft_at()).map(|d| d.id.clone());
                     if let Some(at) = on.and_then(|id| rows.iter().position(|r| r.id == id)) {
                         self.draft_at = at;
                     }
                     self.draft_rows = rows;
-                    self.revs.list += 1;
                 }
             }
             Req::Know(k) => self.know_answer(k, result),
@@ -10477,9 +10507,18 @@ impl Mail {
                 self.find(text, &mut fx);
                 fx.push(Effect::Focus(FocusTarget::Find));
             }
+            Event::RetryDrafts => {
+                self.draft_rows_failed = false;
+                self.refresh_drafts();
+                self.revs.list += 1;
+            }
             Event::OpenDraftRow(i) => {
                 let Some(row) = self.draft_rows.get(i).cloned() else { return fx };
                 self.draft_at = i;
+                if row.agent.is_some() {
+                    fx.push(Effect::ReviewAgentDraft(row.id));
+                    return fx;
+                }
                 match (row.local, row.conversation) {
                     // A reply: its conversation opens with the draft at its foot.
                     (true, Some(c)) => {
@@ -10546,8 +10585,8 @@ impl Mail {
                     let key = Key::new(account, c);
                     self.set_selection(Selection::Reading { thread: key.clone(), focus: Focus::Reader });
                     self.open_reader(key.clone(), true);
-                    self.set_reply(Reply::Open { thread: key.clone() });
-                    fx.push(Effect::Compose(ComposeAct::Open { mode: crate::compose::Mode::Reply, thread: Some(key) }));
+                    self.set_reply(Reply::Open { thread: key });
+                    fx.push(Effect::Compose(ComposeAct::OpenDraft(id)));
                 }
                 None => fx.extend(self.step_inner(Event::OpenDraft(id), now)),
             },
@@ -11707,7 +11746,7 @@ impl Mail {
     /// Tells the engine which scope is on screen for each account it fetches ahead for (Google),
     /// so the conversations it keeps ready are the ones in view. Every inbox is its default.
     fn tell_scope(&mut self) {
-        if self.in_scheduled() {
+        if self.in_scheduled() || self.in_agent_drafts() {
             return;
         }
         let space = self.space_for(&self.route.scope);
@@ -11753,7 +11792,7 @@ impl Mail {
         self.sched_seen = self.scheduled().len();
         // Leaving Scheduled: its empty list isn't the next place's, which would say "Nothing in
         // …" until its first page lands (and take the keys' element with it).
-        if self.in_scheduled() {
+        if self.in_scheduled() || self.in_agent_drafts() {
             self.list = List::default();
             self.revs.list += 1;
         }
@@ -11768,6 +11807,7 @@ impl Mail {
             self.signins.scope_changed();
             // Old rows must not be actionable under a different account's heading.
             self.draft_rows.clear();
+            self.draft_rows_failed = false;
             self.feed_groups.requested = 0..0;
             self.feed_groups.expanded.clear();
             self.feed_groups.rev = self.feed_groups.rev.wrapping_add(1);
@@ -13494,7 +13534,7 @@ impl Mail {
         if let Some(k) = key {
             self.own_leaving.insert(k, now);
         }
-        if matches!(&self.route.scope, MailScope::Mailbox(id) if self.dir.mailbox(id).is_some_and(|b| dir::Role::of(&b.role) == dir::Role::Drafts))
+        if self.in_drafts()
             && let Selection::Reading { thread, .. } = &self.selection
         {
             self.own_leaving.insert(thread.clone(), now);
@@ -13643,6 +13683,7 @@ impl Mail {
         match mailbox {
             "@inboxes" => Some(MailScope::Inboxes),
             "@starred" => Some(MailScope::Starred),
+            AGENT_DRAFTS_PLACE if self.plain() => Some(agent_drafts_scope()),
             id => self.dir.mailbox(&m::MailboxId::new(id.to_owned())).map(|_| MailScope::Mailbox(m::MailboxId::new(id.to_owned()))),
         }
     }

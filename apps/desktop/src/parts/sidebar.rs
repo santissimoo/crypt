@@ -69,6 +69,7 @@ pub fn glyph(g: Glyph) -> &'static Icon {
         Glyph::Inbox | Glyph::Account => &icons::TRAY,
         Glyph::Starred => &glyphs::STAR,
         Glyph::Drafts => &icons::DRAFT,
+        Glyph::AgentDrafts => &icons::AGENT_DRAFTS,
         Glyph::Sent => &icons::SENT,
         Glyph::Archive => &icons::ARCHIVE,
         Glyph::Spam => &icons::SPAM,

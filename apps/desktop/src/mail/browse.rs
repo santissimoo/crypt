@@ -624,7 +624,7 @@ impl Mail {
                 };
                 let title = match (words.is_empty(), account) {
                     (true, Some(a)) => format!("Files in {}", a.info.name),
-                    (true, None) if finder.everywhere || self.in_scheduled() => "All files".to_owned(),
+                    (true, None) if finder.everywhere || self.in_scheduled() || self.in_agent_drafts() => "All files".to_owned(),
                     (true, None) if self.route.scope == MailScope::Inboxes => "Inbox files".to_owned(),
                     (true, None) => format!("Files in {}", self.title()),
                     (false, Some(a)) => format!("{query} in {}", a.info.name),

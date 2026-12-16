@@ -300,6 +300,7 @@ pub const UNSCHEDULED: &str = "It won't be sent. It's in Drafts.";
 /// conversation's row, and when each goes ("Today at 5:00 PM", "Tomorrow at 8:00 AM", else the
 /// `full_date` form).
 pub const SCHEDULED: &str = "Scheduled";
+pub const AGENT_DRAFTS: &str = "Agent Drafts";
 pub const SCHEDULED_MARK_HELP: &str = "A reply is scheduled. Open Scheduled to change it.";
 pub fn goes_at(clock: &inbox_core::time::LocalClock, at_ms: i64) -> String {
     // Past (a send still waiting after its time): its date, never "Today".

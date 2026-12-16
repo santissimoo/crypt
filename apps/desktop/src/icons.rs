@@ -18,6 +18,11 @@ pub static TRASH: Icon = Icon {
     view: 16.0,
     body: r#"<path d="M2 4H14M6 4V2.5H10V4M3.5 4L4.5 14H11.5L12.5 4" stroke="currentColor" stroke-width="1.25" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
+pub static AGENT_DRAFTS: Icon = Icon {
+    name: "inbox-agent-drafts",
+    view: 16.0,
+    body: r#"<path d="M2.5 5.5H13.5Q14.5 5.5 14.5 6.5V12Q14.5 13 13.5 13H2.5Q1.5 13 1.5 12V6.5Q1.5 5.5 2.5 5.5ZM8 2V5.5M5.5 8.5V10M10.5 8.5V10" stroke="currentColor" stroke-width="1.25" fill="none" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 pub static ENVELOPE: Icon = Icon {
     name: "inbox-envelope",
     view: 16.0,

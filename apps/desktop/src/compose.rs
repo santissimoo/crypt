@@ -330,6 +330,8 @@ pub fn mentions_attachment(body: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Draft {
+    #[serde(skip)]
+    pub agent: Option<String>,
     pub id: String,
     pub account: String,
     /// Where the account has it (the engine's Draft.server, round 8): from every answer and each
@@ -398,6 +400,7 @@ impl Draft {
         let preview = self.fields.body.split_whitespace().flat_map(|word| word.chars().chain([' ']))
             .take(200).collect::<String>().trim_end().to_owned();
         inbox_api::DraftRow {
+            agent: None,
             on_server: false, account: self.account.clone(), id: self.id.clone(), local: true,
             revision: self.revision, conversation: self.thread.as_ref().map(|(_, c)| c.clone()),
             to, subject: self.fields.subject.clone(), preview, date,
@@ -508,7 +511,7 @@ fn from_engine(d: inbox_api::Draft, beside: Option<&Draft>) -> Draft {
     let thread = d.thread.map(|t| (d.account.clone(), t)).or_else(|| beside.and_then(|b| b.thread.clone()));
     let saved_here = matches!(&d.server, inbox_api::DraftServer::Saved { revision, .. } if *revision == d.revision);
     let other = d.other_version.clone();
-    let mut back = Draft { other, account_words: None, server: d.server, id: d.id, account: d.account, mode: Mode::of(d.mode), thread, revision: d.revision, fields, engine: true, saved_ms: 0, parent: beside.and_then(|b| b.parent.clone()), parent_mid: d.parent_id, begun_in: beside.and_then(|b| b.begun_in.clone()) };
+    let mut back = Draft { agent: d.agent, other, account_words: None, server: d.server, id: d.id, account: d.account, mode: Mode::of(d.mode), thread, revision: d.revision, fields, engine: true, saved_ms: 0, parent: beside.and_then(|b| b.parent.clone()), parent_mid: d.parent_id, begun_in: beside.and_then(|b| b.begun_in.clone()) };
     // The account has exactly these words: an edit past them is only on this Mac. Carried over
     // from the copy beside it otherwise.
     back.account_words = if saved_here { Some(words_key(&back.fields)) } else { beside.and_then(|b| b.account_words) };
@@ -1747,7 +1750,7 @@ impl Outbox {
     pub fn begin(&mut self, account: &str, engine: bool, mode: Mode, thread: Option<&Key>, parent: Option<String>, fields: Fields) -> Draft {
         self.seq += 1;
         let id = if engine { format!("pending-{}", self.seq) } else { format!("d{}-{}", now_ms(), self.seq) };
-        let d = Draft { other: None, account_words: None, server: inbox_api::DraftServer::Local, id: id.clone(), account: account.to_owned(), mode, thread: thread.map(|k| (k.account.clone(), k.id.clone())), revision: i64::from(!engine), fields, engine, saved_ms: 0, parent: parent.clone(), parent_mid: None, begun_in: None };
+        let d = Draft { agent: None, other: None, account_words: None, server: inbox_api::DraftServer::Local, id: id.clone(), account: account.to_owned(), mode, thread: thread.map(|k| (k.account.clone(), k.id.clone())), revision: i64::from(!engine), fields, engine, saved_ms: 0, parent: parent.clone(), parent_mid: None, begun_in: None };
         self.drafts.push(d.clone());
         if engine {
             self.queue.push((Command::BeginDraft { from: None, account: account.to_owned(), mode: mode.engine(), parent, id: begin_id(&id) }, Ask::Begin { local: id }));
@@ -2098,7 +2101,29 @@ impl Outbox {
         self.outgoing.push(Outgoing { id: self.seq, engine: Some(s.id), draft, unsubscribe: s.unsubscribe, state, at_ms: now_ms, waiting: false, undo: false, claimed, asking: false, next_ms: 0, why, progress: s.progress, later: None, quiet: false, away: None });
     }
 
-    /// The conversation's draft, if it has one.    /// The conversation's draft, if it has one.
+    /// An agent can save a draft after the outbox has finished its launch read.
+    /// Refresh only a newer revision, never the editor's own unsaved changes.
+    pub fn review_agent_draft(&mut self, draft: inbox_api::Draft) -> bool {
+        if draft.agent.is_none() || self.saving.contains(&draft.id) || self.reread.contains(&draft.id) {
+            return false;
+        }
+        if let Some(old) = self.draft(&draft.id) {
+            if old.revision >= draft.revision {
+                return old.revision == draft.revision;
+            }
+        } else if self.find_mut(&draft.id).is_some() {
+            return false;
+        }
+        let fresh = self.with_files(from_engine(draft, None));
+        if let Some(at) = self.drafts.iter().position(|d| d.id == fresh.id) {
+            self.drafts[at] = fresh;
+        } else {
+            self.drafts.push(fresh);
+        }
+        true
+    }
+
+    /// The conversation's draft, if it has one.
     pub fn draft_for(&self, thread: &Key) -> Option<&Draft> {
         let here = |t: &Option<(String, String)>| t.as_ref().is_some_and(|(a, c)| *a == thread.account && *c == thread.id);
         self.drafts.iter().rev().find(|d| here(&d.thread) || here(&d.begun_in))

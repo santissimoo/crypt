@@ -1114,6 +1114,11 @@ impl App {
                     }
                 }
                 Effect::CheckMail => self.check_mail(),
+                Effect::ReviewAgentDraft(id) => {
+                    if self.submit(Command::GetDraft(id.clone()), Pending::ReviewAgentDraft(id)).is_none() {
+                        self.review_unavailable();
+                    }
+                }
                 Effect::ContinueDraft { account, entry, conversation, had_text } => {
                     let pending = Pending::Continue { account: account.clone(), conversation, had_text };
                     let _ = self.submit(Command::ContinueDraft { account, entry }, pending);
@@ -1374,7 +1379,7 @@ impl App {
                                     }
                                 }
                             }
-                            (Req::DraftRows { account }, Ok(Answer::DraftRows(rows))) => {
+                            (Req::DraftRows { account, agents_only: false }, Ok(Answer::DraftRows(rows))) => {
                                 let before = rows.len();
                                 rows.extend(self.composer.outbox.profile_drafts()
                                     .filter(|d| account.as_ref().is_none_or(|a| *a == d.account) && self.mail.directory().account(&d.account).is_some_and(|a| a.info.kind == "synthetic"))
@@ -3031,9 +3036,10 @@ impl App {
                     if self.composer.draft.is_some() {
                         self.composer.close();
                     }
+                    let mode = d.mode;
                     self.composer.load(d);
                     self.say_why_not_sent();
-                    self.focus_compose(Mode::New);
+                    self.focus_compose(mode);
                 }
             }
             ComposeAct::Close => {
@@ -4666,7 +4672,34 @@ impl App {
         inbox_api::lab_var_os!("INBOX_FIXTURE_CA").map(std::path::PathBuf::from)
     }
 
+    fn review_unavailable(&mut self) {
+        self.mail.refresh_drafts();
+        let fx = self.mail.compose_notice(NoticeKind::Failed, "Couldn’t open this draft. Refresh and try again.".to_owned(), None, UndoRef::None, crate::mail::NOTICE_SECS, self.mail.last_now());
+        self.run(fx, None);
+    }
+
     fn account_answer(&mut self, p: Pending, id: u64, result: Result<Answer, Fault>) {
+        if let Pending::ReviewAgentDraft(wanted) = p {
+            // Never pull the person back into a review after they navigated away.
+            if !self.mail.in_drafts() || !self.mail.list_shown() || self.mail.finder().is_some()
+                || self.composer.draft.is_some() || self.mail.draft_rows().get(self.mail.draft_at()).is_none_or(|r| r.id != wanted)
+            {
+                return;
+            }
+            if let Ok(Answer::Draft(d)) = result && d.id == wanted {
+                let account = d.account.clone();
+                let conversation = d.thread.clone();
+                if self.composer.outbox.review_agent_draft(d) {
+                    self.composer.revision += 1;
+                    self.sync_drafts();
+                    let fx = self.mail.step(Event::OpenOwnDraft { id: wanted, account, conversation }, self.mail.last_now());
+                    self.run(fx, None);
+                    return;
+                }
+            }
+            self.review_unavailable();
+            return;
+        }
         if matches!(p, Pending::Repair) {
             return;
         }

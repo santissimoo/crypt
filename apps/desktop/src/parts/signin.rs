@@ -154,7 +154,7 @@ fn actions<S: Host>(k: &Kit, f: &Found) -> Vec<El> {
 /// under the rows being picked (52 pt, polish gate `layout_shift` select).
 pub fn strip(s: &App, k: &Kit) -> Option<El> {
     let mail = &s.mail;
-    if mail.finder().is_some() || mail.browse_place().is_some() {
+    if mail.in_drafts() || mail.finder().is_some() || mail.browse_place().is_some() {
         return None;
     }
     let all = mail.signins();

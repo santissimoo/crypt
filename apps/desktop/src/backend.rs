@@ -44,6 +44,7 @@ pub enum Pending {
     /// A server draft continued as the app's own (ContinueDraft): its conversation, opened if
     /// it can't be.
     Continue { account: String, conversation: Option<String>, had_text: bool },
+    ReviewAgentDraft(String),
     /// A folder named for a role (SetMailboxRole).
     Role,
     /// A Gmail label made, renamed, deleted or taken back, or what deleting one would do.
@@ -140,7 +141,8 @@ pub fn command(req: &Req) -> Command {
         Req::SearchSelection { text, scope, after, .. } => Command::SearchSelection { text, scope, after },
         Req::SearchMail { text, scope, after } => Command::SearchMail { limit: if after.is_none() { crate::mail::FIND_FIRST } else { crate::mail::FIND_PAGE }, text, scope, after },
         Req::Person { address, to } => Command::SearchMail { text: if to { format!("to:{address}") } else { crate::mail::person::from_query(&address) }, scope: "@live".into(), limit: 16, after: None },
-        Req::DraftRows { account } => Command::DraftRows { account, limit: 300 },
+        Req::DraftRows { account, agents_only: true } => Command::AgentDraftRows { account, limit: 300 },
+        Req::DraftRows { account, agents_only: false } => Command::DraftRows { account, limit: 300 },
         Req::CloseReader => Command::CloseReader,
         Req::VisibleScope { account, scope } => Command::VisibleScope { account, scope },
         Req::RowsInView { account, conversations } => Command::RowsInView { account, conversations },

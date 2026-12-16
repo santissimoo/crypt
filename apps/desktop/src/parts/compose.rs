@@ -1390,7 +1390,13 @@ fn area_sized<S: Host>(k: &Kit, mail: &Mail, c: &Composer, look: ReaderLook, min
     // expand), the conversation gliding to show it (`App::glide_to_reply`). A new message has a
     // page of its own and no card.
     let card = d.thread.is_some() && !mail.composing_new();
-    let doc = col().key("compose").role("group").label(d.mode.name()).w_full();
+    let doc = col().key("compose").role("group").label(d.mode.name()).w_full()
+        .children(d.agent.as_ref().map(|agent| {
+            let label = format!("Drafted by {agent}");
+            row().key("draft-creator").w_full().center_y().gap(6.0).pb(8.0)
+                .child(rune::icon(&crate::icons::AGENT_DRAFTS, 15.0).color(i.accent).a11y_hidden())
+                .child(text(label.clone()).font(ty::META).color(i.muted).truncate().help(label).shrink().min_w(0.0))
+        }));
     // What the person should know before sending that isn't a problem ("…will go as a new
     // message"): in a short window, once above the fields, not as a second foot under Send.
     let (line_top, line_foot) = match c.line.as_ref() {
