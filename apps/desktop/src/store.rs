@@ -41,7 +41,7 @@ pub struct Saved {
 pub struct Frame {
     #[serde(default)]
     pub nav_hidden: bool,
-    /// Optional collapsible left navigation sidebar (off by default, per-device).
+    /// Whether the sidebar stays open when the window has room, per device.
     #[serde(default)]
     pub left_sidebar: bool,
     /// Group repeated senders in Feed on this device.

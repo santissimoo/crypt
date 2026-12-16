@@ -977,6 +977,20 @@ impl Store {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?)
     }
+    /// Count only drafts attributed by the service, using the Drafts list's account visibility.
+    /// A directory refresh needs neither the bodies nor a network request for each draft.
+    pub fn agent_draft_count(&self) -> Result<usize> {
+        if !self.db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='compose_draft')", [], |r| r.get::<_, bool>(0))? {
+            return Ok(0);
+        }
+        Ok(self.db.query_row(
+            "SELECT count(*) FROM compose_draft d
+             WHERE d.a IN (SELECT id FROM accounts WHERE kind!='synthetic' OR NOT EXISTS(SELECT 1 FROM accounts WHERE kind!='synthetic'))
+             AND CASE WHEN json_valid(d.data) THEN json_type(d.data,'$.agent')='text' ELSE 0 END",
+            [], |r| r.get(0),
+        )?)
+    }
+
     fn local_draft_rows(&self, account: Option<&str>, agents_only: bool) -> Result<Vec<DraftRow>> {
         let mut out = vec![];
         let visible = "SELECT id FROM accounts WHERE kind!='synthetic' OR NOT EXISTS(SELECT 1 FROM accounts WHERE kind!='synthetic')";

@@ -282,6 +282,7 @@ pub struct Dir {
     /// The cross-account scopes (@inboxes, @starred, @drafts, @sent, @live, @junk, @trash) for
     /// the roles some account has, in sidebar order.
     pub unified: Vec<BoxInfo>,
+    pub agent_drafts: usize,
     pub inbox: Count,
     pub starred: Count,
     /// The provider's own Inbox and Starred figures while an account's first pass runs.
@@ -347,7 +348,7 @@ impl Dir {
             });
         let row_meta_rev = if meta_same { self.row_meta_rev } else { self.row_meta_rev + 1 };
         let progress = std::mem::take(&mut self.progress);
-        *self = Dir { revision: page.revision, row_meta_rev, accounts: page.accounts, boxes: page.boxes, unified: page.unified, inbox: page.inbox, starred: page.starred, provider_inbox: page.provider_inbox, provider_starred: page.provider_starred, progress, ready: true, disk_full: page.disk_full, damaged: page.damaged, unreadable: false, download_anyway: page.download_anyway, network: page.network, repairing: page.repairing, failed_sign_in: page.failed_sign_in.clone(), repair: match &page.repaired {
+        *self = Dir { revision: page.revision, row_meta_rev, accounts: page.accounts, boxes: page.boxes, unified: page.unified, agent_drafts: page.agent_drafts, inbox: page.inbox, starred: page.starred, provider_inbox: page.provider_inbox, provider_starred: page.provider_starred, progress, ready: true, disk_full: page.disk_full, damaged: page.damaged, unreadable: false, download_anyway: page.download_anyway, network: page.network, repairing: page.repairing, failed_sign_in: page.failed_sign_in.clone(), repair: match &page.repaired {
             None => RepairSay::None,
             Some(r) if let Some(words) = r.precious_lost.then(|| crate::words::repair_lost(r.tables.iter().map(|(name, _, _)| name.as_str()), r.resync)).flatten() => RepairSay::Lost(words),
             Some(r) if r.resync => RepairSay::Downloading,

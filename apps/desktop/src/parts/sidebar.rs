@@ -136,6 +136,7 @@ fn entry_row<S: Host>(k: &Kit, mail: &Mail, n: usize, e: &SwitchEntry, open: boo
     let active = !docked && matches!(mail.overlay(), crate::mail::Overlay::Switcher { active } if *active == n);
     let current = is_here(mail, e) && (!docked || mail.browse_place().is_none());
     let lead = match e.glyph {
+        Glyph::AgentDrafts if current || e.unread > 0 => icon(&icons::AGENT_DRAFTS, 16.0).color(i.accent),
         Glyph::Account | Glyph::Label | Glyph::Folder if docked => icon(glyph(e.glyph), 14.0).color(if current { i.text } else { i.faint }),
         Glyph::Account | Glyph::Label | Glyph::Folder => el(),
         g => icon(glyph(g), 16.0).color(if current { i.text } else { i.muted }),
@@ -1173,6 +1174,11 @@ pub fn docked(s: &App, k: &Kit, chrome: crate::shell::Chrome, update: bool) -> E
     let (h, top) = crate::shell::zen::head(chrome.height);
     let lead = if top < 20.0 { crate::shell::zen::lights_lead(chrome) } else { 0.0 };
     let x = 14.0_f32.max(lead);
+    let search = crate::shell::places::glyph_button(
+        k, "sidebar-search", &glyphs::SEARCH, "Search mail",
+        crate::keybindings::primary("find").as_ref().map(keys::label),
+        mail.finder().is_some(), Event::FindOpen,
+    );
     let compose = can_compose(mail).then(|| {
         crate::shell::places::glyph_button(
             k,
@@ -1195,6 +1201,7 @@ pub fn docked(s: &App, k: &Kit, chrome: crate::shell::Chrome, update: bool) -> E
         .window_drag()
         .child(toggle_button(k, true))
         .child(el().grow(1.0).min_w(0.0).a11y_hidden())
+        .child(search)
         .children(compose);
 
     let entries = mail.docked_entries();

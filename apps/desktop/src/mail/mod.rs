@@ -5649,7 +5649,10 @@ impl Mail {
         }
         if self.plain() {
             let at = out.iter().position(|e| e.role == Some(Role::Drafts)).map_or(out.len(), |n| n + 1);
-            out.insert(at, entry(agent_drafts_scope(), crate::words::AGENT_DRAFTS.to_owned(), Glyph::AgentDrafts));
+            out.insert(at, SwitchEntry {
+                unread: dir.agent_drafts,
+                ..entry(agent_drafts_scope(), crate::words::AGENT_DRAFTS.to_owned(), Glyph::AgentDrafts)
+            });
         }
         // No cross-account Sent to sit under: after the cross-account places.
         out.extend(scheduled.take());

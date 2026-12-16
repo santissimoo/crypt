@@ -460,6 +460,9 @@ pub struct OldGrant {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DirectoryPage {
+    /// Saved drafts created by MCP clients across the visible accounts.
+    #[serde(default)]
+    pub agent_drafts: usize,
     /// The mail store was found damaged in this session and is being repaired now: hold on
     /// this page ("Repairing the mail on this Mac…"); `accounts` are the last ones read
     /// (empty only when damage was met before any). A Changed notice follows when it is done,

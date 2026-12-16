@@ -471,6 +471,7 @@ pub(super) fn run(
 /// repairing, so the app holds on it rather than showing no accounts.
 fn repairing_page(meta: &Meta) -> DirectoryPage {
     let mut p = meta.last_directory.lock().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_else(|| DirectoryPage {
+        agent_drafts: 0,
         repairing: true,
         network: path_from(meta.told_path.load(std::sync::atomic::Ordering::Relaxed)),
         download_anyway: false,
@@ -739,6 +740,7 @@ pub(super) fn directory(store: &Store, revision: u64, meta: &Meta) -> Result<Dir
     let place = |role: &str| unified.iter().find(|u| u.role == role).and_then(|u| u.provider.clone());
     let (provider_inbox, provider_starred) = (place("inbox"), place("flagged"));
     Ok(DirectoryPage {
+        agent_drafts: store.agent_draft_count()?,
         repairing: false,
         network: path_from(meta.told_path.load(std::sync::atomic::Ordering::Relaxed)),
         disk_full: crate::api::DISK_FULL.load(std::sync::atomic::Ordering::Relaxed),

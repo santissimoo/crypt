@@ -511,6 +511,9 @@ impl App {
             agents: crate::agents::Agents::new(headless),
         };
         app.sync_drafts();
+        if frame.is_none() {
+            app.mail.set_left_sidebar(true);
+        }
         if let Some(frame) = frame {
             app.mail.set_nav_hidden(frame.nav_hidden);
             app.mail.set_left_sidebar(frame.left_sidebar);
